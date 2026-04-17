@@ -3,8 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useState, FormEvent } from "react";
-import { Scale, ArrowRight, AlertCircle, X } from "lucide-react";
+import { useState, FormEvent, useRef, ChangeEvent } from "react";
+import { Scale, ArrowRight, AlertCircle, X, Paperclip } from "lucide-react";
 import { analyzeDecision, AnalysisResult, fileToBase64 } from "./lib/gemini";
 import { LoadingScreen } from "./components/LoadingScreen";
 import { ResultsScreen } from "./components/ResultsScreen";
@@ -14,18 +14,39 @@ type AppState = "idle" | "loading" | "results";
 export default function App() {
   const [appState, setAppState] = useState<AppState>("idle");
   const [decisionInput, setDecisionInput] = useState("");
+  const [attachedFiles, setAttachedFiles] = useState<File[]>([]);
   const [analysis, setAnalysis] = useState<AnalysisResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const handleFileChange = (e: ChangeEvent<HTMLInputElement>) => {
+    if (e.target.files) {
+      setAttachedFiles((prev) => [...prev, ...Array.from(e.target.files!)]);
+    }
+  };
+
+  const removeFile = (indexToRemove: number) => {
+    setAttachedFiles((prev) => prev.filter((_, index) => index !== indexToRemove));
+  };
 
   const handleAnalyze = async (e: FormEvent) => {
     e.preventDefault();
-    if (!decisionInput.trim()) return;
+    if (!decisionInput.trim() && attachedFiles.length === 0) return;
 
     setAppState("loading");
     setError(null);
 
     try {
-      const result = await analyzeDecision(decisionInput);
+      const fileParts = await Promise.all(
+        attachedFiles.map(async (f) => ({
+          inlineData: {
+            data: await fileToBase64(f),
+            mimeType: f.type,
+          },
+        }))
+      );
+
+      const result = await analyzeDecision(decisionInput, "", fileParts);
       setAnalysis(result);
       setAppState("results");
     } catch (err: any) {
@@ -60,6 +81,7 @@ export default function App() {
 
   const resetApp = () => {
     setDecisionInput("");
+    setAttachedFiles([]);
     setAnalysis(null);
     setAppState("idle");
   };
@@ -112,23 +134,53 @@ export default function App() {
 
             <form onSubmit={handleAnalyze} className="relative z-10 max-w-2xl mx-auto group">
               <div className="absolute -inset-1 bg-[var(--accent-soft)] rounded-xl blur opacity-50 group-focus-within:opacity-100 transition duration-1000 group-hover:duration-200"></div>
-              <div className="relative sleek-card p-0 shadow-lg !border-[var(--accent)] border-opacity-20 overflow-hidden">
+              <div className="relative sleek-card p-0 shadow-lg !border-[var(--accent)] border-opacity-20 overflow-hidden flex flex-col">
                 <textarea
                   value={decisionInput}
                   onChange={(e) => setDecisionInput(e.target.value)}
                   placeholder="ex: Devo aceitar o cargo de Líder Sênior na startup ou continuar na gigante de tecnologia?"
-                  className="w-full resize-none p-6 text-[16px] font-medium bg-transparent border-none focus:ring-0 text-[var(--text-main)] placeholder-[var(--text-muted)] min-h-[160px] md:min-h-[160px]"
+                  className="w-full resize-none p-6 text-[16px] font-medium bg-transparent border-none focus:ring-0 text-[var(--text-main)] placeholder-[var(--text-muted)] min-h-[160px] md:min-h-[160px] pb-3"
                   autoFocus
                 />
+
+                {attachedFiles.length > 0 && (
+                  <div className="flex flex-wrap gap-2 px-6 pb-4">
+                    {attachedFiles.map((file, i) => (
+                      <div key={i} className="flex items-center gap-2 bg-[var(--bg)] px-3 py-1.5 rounded border border-[var(--border)] text-[12px] font-medium text-[var(--text-main)]">
+                        <span className="truncate max-w-[200px]">{file.name}</span>
+                        <button type="button" onClick={() => removeFile(i)} className="text-[var(--text-muted)] hover:text-[var(--negative)]">
+                          <X className="w-3 h-3" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
                 
                 <div className="bg-[var(--bg)] border-t border-[var(--border)] p-4 flex items-center justify-between">
-                  <span className="text-xs text-[var(--text-muted)] font-medium px-2">
-                    {decisionInput.length} caracteres
-                  </span>
+                  <div className="flex items-center gap-4 px-2">
+                    <span className="text-xs text-[var(--text-muted)] font-medium">
+                      {decisionInput.length} caracteres
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => fileInputRef.current?.click()}
+                      className="text-[var(--accent)] hover:text-indigo-600 flex items-center gap-1.5 text-[13px] font-bold transition-colors"
+                    >
+                      <Paperclip className="w-4 h-4" /> Anexar
+                    </button>
+                    <input 
+                      type="file" 
+                      multiple 
+                      className="hidden" 
+                      ref={fileInputRef} 
+                      onChange={handleFileChange} 
+                      accept="image/*,application/pdf,text/plain"
+                    />
+                  </div>
                   <button
                     type="submit"
-                    disabled={!decisionInput.trim()}
-                    className="bg-[var(--accent)] hover:bg-indigo-600 disabled:bg-[var(--border)] disabled:cursor-not-allowed text-white font-medium py-2.5 px-5 rounded-lg flex items-center gap-2 transition-all shadow-sm"
+                    disabled={!decisionInput.trim() && attachedFiles.length === 0}
+                    className="bg-[var(--accent)] hover:bg-indigo-600 disabled:bg-[var(--border)] disabled:text-[var(--text-muted)] text-white font-medium py-2.5 px-5 rounded-lg flex items-center gap-2 transition-all shadow-sm disabled:cursor-not-allowed"
                   >
                     Desempatar <ArrowRight className="w-4 h-4" />
                   </button>
